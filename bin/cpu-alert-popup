@@ -2,7 +2,8 @@
 # Notification-style popup with a CPU column and a Memory column.
 # Usage: cpu-alert-popup CPU% CPU_THRESHOLD CPU_PROCS MEM% MEM_THRESHOLD MEM_PROCS MEM_DETAIL [NET% NET_PROCS NET_DETAIL]
 #   *_PROCS: newline-separated "value<TAB>name" lines; NET_PROCS lists programs over the per-program limit
-#        cpu-alert-popup --candidates   (only open the list of programs to close)
+#        cpu-alert-popup --candidates [cpu|mem|net]   (only open the list of programs to close, sorted by that
+#                                                     resource instead of the overall load)
 #        cpu-alert-popup --net-procs DOWN_LIMIT UP_LIMIT   (print programs above these bytes/s, NET_PROCS format)
 # Env: CPU_ALERT_CRITICAL (%, default 95), CPU_ALERT_POPUP_TIMEOUT (s, default 15),
 #      NET_ALERT_SPEED / NET_ALERT_UPLOAD_SPEED (MB/s, default: the peak the monitor learned)
@@ -13,7 +14,8 @@ import subprocess
 import sys
 import time
 
-os.environ.setdefault("GDK_BACKEND", "x11")  # Wayland forbids self-positioning; XWayland allows it
+if sys.argv[1:2] != ["--candidates"]:  # the list is centered by the compositor, it can stay native
+    os.environ.setdefault("GDK_BACKEND", "x11")  # Wayland forbids self-positioning; XWayland allows it
 
 import gi
 
@@ -44,6 +46,8 @@ PROTECTED_PREFIXES = (
     "cpu-alert", "evolution-", "tracker-miner", "FortiClient",
 )
 CANDIDATE_LIMIT = 15
+SORT_KEYS = {"cpu": "cpu", "mem": "rss", "net": "net"}
+SORT_NAMES = {"cpu": "processor", "mem": "memory", "net": "internet"}
 MIB = 1024 * 1024
 SPEED_FILE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
                           "cpu-alert", "net-speed")
@@ -191,8 +195,9 @@ def format_age(seconds):
     return f"{seconds // 60}m"
 
 
-def list_candidates(sample=0.5):
-    """User-owned processes using the most memory + CPU, measured over `sample` seconds."""
+def list_candidates(sort=None, sample=0.5):
+    """User-owned processes using the most memory + CPU, measured over `sample` seconds.
+    `sort` (a SORT_KEYS key) ranks them by that resource only."""
     uid, skip = os.getuid(), own_ancestors()
     with open("/proc/meminfo") as f:
         mem_total = int(f.readline().split()[1]) * 1024
@@ -225,7 +230,7 @@ def list_candidates(sample=0.5):
         age = int(uptime - start / CLK_TCK)
         rows.append({"pid": pid, "name": comm, "cpu": cpu, "rss": rss, "net": down + up,
                      "score": cpu + mem + share, "age": format_age(age), "cmd": cmdline or comm})
-    rows.sort(key=lambda r: r["score"], reverse=True)
+    rows.sort(key=lambda r: r[SORT_KEYS.get(sort, "score")], reverse=True)
     rows = rows[:CANDIDATE_LIMIT]
     containers = docker_names()
     for r in rows:
@@ -328,15 +333,17 @@ class CandidatesWindow(Gtk.Window):
     # ListStore columns
     CHECK, NAME, PID, CPU, MEM, NET, AGE, DETAIL, TOOLTIP = range(9)
 
-    def __init__(self):
+    def __init__(self, sort=None):
         super().__init__(title="Programs to close")
+        self.sort = sort
         self.set_default_size(900, 460)
         self.set_keep_above(True)
         self.set_position(Gtk.WindowPosition.CENTER)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=12)
         hint = Gtk.Label(xalign=0)
-        hint.set_markup("Your heaviest processes right now. <b>Close</b> asks a program to quit; "
+        heaviest = f"Your heaviest processes by <b>{SORT_NAMES[sort]}</b>" if sort else "Your heaviest processes"
+        hint.set_markup(f"{heaviest} right now. <b>Close</b> asks a program to quit; "
                         "<b>Force kill</b> stops it immediately and may lose unsaved work.")
         hint.set_line_wrap(True)
         box.pack_start(hint, False, False, 0)
@@ -375,7 +382,7 @@ class CandidatesWindow(Gtk.Window):
 
     def refresh(self):
         self.store.clear()
-        for r in list_candidates():
+        for r in list_candidates(self.sort):
             tooltip = GLib.markup_escape_text(f"{r['detail']}\n\nFolder: {r['cwd'] or '?'}\n{r['cmd'][:400]}")
             self.store.append([False, r["name"], r["pid"], f"{r['cpu']:.0f}%",
                                f"{r['rss'] / 1024 ** 3:.2f} GiB",
@@ -432,15 +439,15 @@ def column(title, value, threshold, procs, detail, lvl=None):
     return box, lvl
 
 
-def show_candidates():
-    win = CandidatesWindow()
+def show_candidates(sort=None):
+    win = CandidatesWindow(sort)
     win.connect("destroy", Gtk.main_quit)
     win.show_all()
 
 
 def main():
-    if sys.argv[1:] == ["--candidates"]:
-        show_candidates()
+    if sys.argv[1:2] == ["--candidates"] and (len(sys.argv) == 2 or sys.argv[2] in SORT_KEYS):
+        show_candidates(sys.argv[2] if len(sys.argv) > 2 else None)
         Gtk.main()
         return
     if sys.argv[1:2] == ["--net-procs"]:

@@ -2,6 +2,7 @@
 # Desktop popup when total CPU or memory usage stays above a threshold, or when a program uses
 # more than NET_ALERT_PERCENT of the internet speed.
 # The popup shows Processor, Memory and Internet columns; it turns red at CPU_ALERT_CRITICAL.
+# Each sample is also written to STATUS_FILE ("cpu% level mem% level net% level") for the top-bar extension.
 # Env: CPU_ALERT_THRESHOLD (%, default 75), MEM_ALERT_THRESHOLD (%, default 75),
 #      CPU_ALERT_CRITICAL (%, default 95), CPU_ALERT_INTERVAL (s, default 5),
 #      CPU_ALERT_SUSTAIN (consecutive samples, default 3), CPU_ALERT_COOLDOWN (s, default 300),
@@ -11,6 +12,7 @@
 
 THRESHOLD=${CPU_ALERT_THRESHOLD:-75}
 MEM_THRESHOLD=${MEM_ALERT_THRESHOLD:-75}
+CRITICAL=${CPU_ALERT_CRITICAL:-95}
 INTERVAL=${CPU_ALERT_INTERVAL:-5}
 SUSTAIN=${CPU_ALERT_SUSTAIN:-3}
 COOLDOWN=${CPU_ALERT_COOLDOWN:-300}
@@ -18,6 +20,7 @@ NET_PERCENT=${NET_ALERT_PERCENT:-10}
 NET_MIN=$((${NET_ALERT_MIN_KB:-512} * 1024))
 POPUP="$(dirname "$(readlink -f "$0")")/cpu-alert-popup"
 SPEED_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/cpu-alert/net-speed"
+STATUS_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/cpu-alert/status"
 
 read_cpu() {
     read -r _ user nice system idle iowait irq softirq steal _ < /proc/stat
@@ -36,6 +39,11 @@ read_net() {
          { split($0, p, ":"); name = p[1]; gsub(/ /, "", name)
            if (name == iface) { split(p[2], f, " "); rx = f[1]; tx = f[9] } }
          END { printf "%.0f %.0f\n", rx, tx }' /proc/net/route /proc/net/dev
+}
+
+# ok / warn / crit, the same colors as the popup
+level() {
+    if (($1 >= CRITICAL)); then echo crit; elif (($1 >= $2)); then echo warn; else echo ok; fi
 }
 
 mib_to_bytes() { awk -v v="$1" 'BEGIN { printf "%.0f", v * 1048576 }'; }
@@ -91,6 +99,12 @@ while sleep "$INTERVAL"; do
     if ((usage >= THRESHOLD)); then cpu_hits=$((cpu_hits + 1)); else cpu_hits=0; fi
     if ((mem_usage >= MEM_THRESHOLD)); then mem_hits=$((mem_hits + 1)); else mem_hits=0; fi
     if [[ -n $net_procs ]]; then net_hits=$((net_hits + 1)); else net_hits=0; fi
+
+    # Internet is only a problem when a program is over its limit, as in the popup
+    net_level=ok
+    [[ -n $net_procs ]] && net_level=$(level "$net_usage" 0)
+    echo "$usage $(level "$usage" "$THRESHOLD") $mem_usage $(level "$mem_usage" "$MEM_THRESHOLD") $net_usage $net_level" \
+        > "$STATUS_FILE.tmp" && mv "$STATUS_FILE.tmp" "$STATUS_FILE"
 
     now=$(date +%s)
     if ((cpu_hits >= SUSTAIN || mem_hits >= SUSTAIN || net_hits >= SUSTAIN)) && ((now - last_alert >= COOLDOWN)); then

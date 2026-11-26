@@ -1,0 +1,7 @@
+{
+  "uuid": "cpu-alert@hbenabdallah",
+  "name": "CPU / memory / internet alert",
+  "description": "Shows processor, memory and internet usage next to the clock; click one to open the programs to close.",
+  "shell-version": ["40", "41", "42", "43", "44"],
+  "url": "https://github.com/hbenabdallah/cpu-mem-alert"
+}

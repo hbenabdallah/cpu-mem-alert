@@ -1,0 +1,8 @@
+.cpu-alert-bar { spacing: 2px; margin-left: 6px; }
+.cpu-alert-item { padding: 0 6px; border-radius: 8px; }
+.cpu-alert-item:hover { background-color: rgba(255, 255, 255, 0.15); }
+.cpu-alert-sep { color: rgba(255, 255, 255, 0.4); }
+.cpu-alert-ok { color: #6fcf7f; }
+.cpu-alert-warn { color: #f0a020; }
+.cpu-alert-crit { color: #ff5252; font-weight: bold; }
+.cpu-alert-stale { color: rgba(255, 255, 255, 0.5); }

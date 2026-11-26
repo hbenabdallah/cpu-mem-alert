@@ -12,6 +12,16 @@ your internet connection, and helps you find and close the programs causing it.
 - Each value is green below the threshold, orange above it, and **red at 95%+**. The border takes the worst color.
 - An alert fires after usage stays above the threshold for 3 samples in a row, then waits 5 minutes before alerting again.
 
+## Usage in the top bar
+
+Next to the date and time, the top bar shows `Processor: 32% | Memory: 39% | Internet: 62%`, updated every few seconds
+with the same green / orange / red colors as the popup. Click one to open the [programs to close](#programs-to-close),
+sorted by that resource (heaviest processor users first, and so on).
+
+- It is a small GNOME Shell extension (GNOME 40 to 44) that reads the values the monitor writes to
+  `~/.cache/cpu-alert/status`; it shows `–` when the monitor is not running.
+- On Wayland, log out and back in once after installing for GNOME to load it.
+
 ## Internet limit that follows your connection
 
 The per-program limit is a share of your internet speed, not a fixed number: with the default 10%, a 12 MB/s connection
@@ -49,7 +59,8 @@ Click **Show programs to close** in the popup to see what is weighing on your ma
 Open it any time, without waiting for an alert:
 
 ```bash
-cpu-alert-popup --candidates
+cpu-alert-popup --candidates        # ranked by overall load
+cpu-alert-popup --candidates mem    # or by cpu, mem or net only
 ```
 
 ## Requirements
