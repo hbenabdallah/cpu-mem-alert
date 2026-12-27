@@ -33,12 +33,12 @@ read_mem() {
          END {printf "%d %d %d\n", 100 * (t - a) / t, (t - a) / 1024, t / 1024}' /proc/meminfo
 }
 
-# Prints: received_bytes sent_bytes on the interface of the lowest-metric default route
+# Prints: received_bytes sent_bytes interface, for the interface of the lowest-metric default route
 read_net() {
     awk 'NR == FNR { if (FNR > 1 && $2 == "00000000" && (iface == "" || $7 < metric)) { iface = $1; metric = $7 }; next }
          { split($0, p, ":"); name = p[1]; gsub(/ /, "", name)
            if (name == iface) { split(p[2], f, " "); rx = f[1]; tx = f[9] } }
-         END { printf "%.0f %.0f\n", rx, tx }' /proc/net/route /proc/net/dev
+         END { printf "%.0f %.0f %s\n", rx, tx, iface }' /proc/net/route /proc/net/dev
 }
 
 # ok / warn / crit, the same colors as the popup
@@ -53,7 +53,7 @@ read -r peak_down peak_up 2>/dev/null < "$SPEED_FILE" || { peak_down=0 peak_up=0
 mkdir -p "$(dirname "$SPEED_FILE")"
 
 read -r prev_busy prev_idle < <(read_cpu)
-read -r prev_rx prev_tx < <(read_net)
+read -r prev_rx prev_tx prev_iface < <(read_net)
 prev_time=${EPOCHREALTIME//[!0-9]/}
 net_hits=0
 cpu_hits=0
@@ -69,13 +69,15 @@ while sleep "$INTERVAL"; do
     usage=$((100 * d_busy / d_total))
     read -r mem_usage mem_used mem_total < <(read_mem)
 
-    read -r rx tx < <(read_net)
+    read -r rx tx iface < <(read_net)
     time_us=${EPOCHREALTIME//[!0-9]/}
     elapsed_us=$((time_us - prev_time))
     down=$(((rx - prev_rx) * 1000000 / elapsed_us)) up=$(((tx - prev_tx) * 1000000 / elapsed_us))
+    # Each interface has its own counters: across a switch or a reconnection the difference is not a rate
+    [[ $iface == "$prev_iface" ]] || down=0 up=0
     ((down < 0)) && down=0
     ((up < 0)) && up=0
-    prev_rx=$rx prev_tx=$tx prev_time=$time_us
+    prev_rx=$rx prev_tx=$tx prev_iface=$iface prev_time=$time_us
     if ((down > peak_down || up > peak_up)); then
         ((down > peak_down)) && peak_down=$down
         ((up > peak_up)) && peak_up=$up
